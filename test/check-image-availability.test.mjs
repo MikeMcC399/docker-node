@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkTag, parseManifest } from '../check-image-availability.mjs';
+import {
+  checkTag,
+  localEntries,
+  parseManifest,
+} from '../check-image-availability.mjs';
 
 const manifest = `GitRepo: https://github.com/nodejs/docker-node.git
 
@@ -77,6 +81,82 @@ test('rejects invalid manifest data rather than reporting success', () => {
       'Tags: 1.2.3-trixie, 1.2.3-trixie\nArchitectures: amd64\nDirectory: 1/trixie',
     ),
   );
+});
+
+test('local entries use each Dockerfile version and configured architectures', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'node-image-local-'));
+  try {
+    writeFileSync(
+      join(directory, 'versions.json'),
+      JSON.stringify({
+        24: { variants: { 'alpine3.25': ['amd64'], trixie: ['arm64v8'] } },
+      }),
+    );
+    mkdirSync(join(directory, '24', 'alpine3.25'), { recursive: true });
+    mkdirSync(join(directory, '24', 'trixie'), { recursive: true });
+    writeFileSync(
+      join(directory, '24', 'alpine3.25', 'Dockerfile'),
+      'ENV NODE_VERSION=24.24.0\n',
+    );
+    const dockerfile = join(directory, '24', 'trixie', 'Dockerfile');
+    writeFileSync(dockerfile, 'ENV NODE_VERSION=24.25.0-alpha.1\n');
+    assert.deepEqual(await localEntries(directory), [
+      { tag: '24.24.0-alpine3.25', architectures: ['amd64'] },
+      { tag: '24.25.0-alpha.1-trixie', architectures: ['arm64v8'] },
+    ]);
+    writeFileSync(dockerfile, 'ENV NODE_VERSION=25.0.0\n');
+    await assert.rejects(localEntries(directory), /No pinned tag/);
+    writeFileSync(dockerfile, 'FROM node\n');
+    await assert.rejects(localEntries(directory), /Invalid NODE_VERSION/);
+    writeFileSync(
+      dockerfile,
+      'ENV NODE_VERSION=24.1.0\nENV NODE_VERSION=24.2.0\n',
+    );
+    await assert.rejects(localEntries(directory), /Invalid NODE_VERSION/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('local CLI checks checkout tags against Docker Hub', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'node-image-local-cli-'));
+  try {
+    writeFileSync(
+      join(directory, 'versions.json'),
+      JSON.stringify({ 24: { variants: { trixie: ['amd64', 'arm64v8'] } } }),
+    );
+    mkdirSync(join(directory, '24', 'trixie'), { recursive: true });
+    writeFileSync(
+      join(directory, '24', 'trixie', 'Dockerfile'),
+      'ENV NODE_VERSION=24.123.0\n',
+    );
+    const mock = `
+      globalThis.fetch = async (url) => {
+        if (!url.endsWith('/24.123.0-trixie')) throw new Error('Unexpected request: ' + url);
+        return Response.json({
+          tag_status: 'active',
+          images: [{ os: 'linux', architecture: 'amd64', status: 'active' }]
+        });
+      };
+    `;
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--import',
+        `data:text/javascript,${encodeURIComponent(mock)}`,
+        fileURLToPath(
+          new URL('../check-image-availability.mjs', import.meta.url),
+        ),
+        '--local',
+      ],
+      { cwd: directory, encoding: 'utf8' },
+    );
+    assert.equal(result.status, 1, result.error?.message);
+    assert.match(result.stdout, /MISSING node:24\.123\.0-trixie: arm64v8/);
+    assert.match(result.stdout, /1 pinned tags: 1 incomplete, 0 errors/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('checks Linux architecture, variant, and active image status', async () => {

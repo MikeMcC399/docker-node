@@ -6,6 +6,7 @@
   "scripts": {
     "build": "node build-automation.mjs",
     "check:images": "node check-image-availability.mjs",
+    "check:images:local": "node check-image-availability.mjs --local",
     "format:toc": "doctoc --update-only .",
     "format:toc:check": "doctoc --update-only --dryrun .",
     "format:prettier": "prettier --write .",

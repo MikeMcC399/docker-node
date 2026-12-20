@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const manifestUrl =
@@ -62,6 +62,54 @@ export function parseManifest(text) {
   return entries;
 }
 
+export async function localEntries(directory) {
+  const config = JSON.parse(
+    await readFile(join(directory, 'versions.json'), 'utf8'),
+  );
+  if (!config || typeof config !== 'object' || Array.isArray(config)) {
+    throw new Error('Invalid versions.json');
+  }
+
+  const stanzas = [];
+  for (const [major, release] of Object.entries(config)) {
+    if (
+      !/^\d+$/.test(major) ||
+      !release?.variants ||
+      typeof release.variants !== 'object' ||
+      Array.isArray(release.variants) ||
+      !Object.keys(release.variants).length
+    ) {
+      throw new Error(`Invalid variants for Node.js ${major}`);
+    }
+    for (const [variant, architectures] of Object.entries(release.variants)) {
+      if (
+        !/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(variant) ||
+        !Array.isArray(architectures) ||
+        !architectures.length ||
+        architectures.some((arch) => typeof arch !== 'string')
+      ) {
+        throw new Error(`Invalid variant ${major}/${variant}`);
+      }
+      const dockerfile = await readFile(
+        join(directory, major, variant, 'Dockerfile'),
+        'utf8',
+      );
+      const versions = [
+        ...dockerfile.matchAll(/^ENV NODE_VERSION=(\S+)[ \t]*\r?$/gm),
+      ];
+      if (versions.length !== 1) {
+        throw new Error(
+          `Invalid NODE_VERSION in ${major}/${variant}/Dockerfile`,
+        );
+      }
+      stanzas.push(
+        `Tags: ${versions[0][1]}-${variant}\nArchitectures: ${architectures.join(', ')}\nDirectory: ${major}/${variant}`,
+      );
+    }
+  }
+  return parseManifest(stanzas.join('\n\n'));
+}
+
 async function request(url, fetchImpl) {
   return fetchImpl(url, { signal: AbortSignal.timeout(20000) });
 }
@@ -111,22 +159,25 @@ export async function checkTag(entry, fetchImpl = fetch) {
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.length > 1 || args[0]?.startsWith('-')) {
-    throw new Error('Usage: node check-image-availability.mjs [manifest-file]');
+  if (args.length > 1 || (args[0]?.startsWith('-') && args[0] !== '--local')) {
+    throw new Error(
+      'Usage: node check-image-availability.mjs [--local | manifest-file]',
+    );
   }
 
-  let manifest;
-  if (args[0]) {
-    manifest = await readFile(args[0], 'utf8');
+  let entries;
+  if (args[0] === '--local') {
+    entries = await localEntries(process.cwd());
+  } else if (args[0]) {
+    entries = parseManifest(await readFile(args[0], 'utf8'));
   } else {
     const response = await request(manifestUrl, fetch);
     if (!response.ok) {
       throw new Error(`Official manifest returned HTTP ${response.status}`);
     }
-    manifest = await response.text();
+    entries = parseManifest(await response.text());
   }
 
-  const entries = parseManifest(manifest);
   let incomplete = 0;
   let errors = 0;
   for (const entry of entries) {
