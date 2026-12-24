@@ -189,7 +189,7 @@ async function main() {
           (arch) => !missing.includes(arch),
         );
         console.log(
-          `INCOMPLETE node:${tag}: available: ${available.length ? available.join(', ') : 'none'}; missing: ${missing.join(', ')}`,
+          `INCOMPLETE node:${tag}: ${available.length ? `available: ${available.join(', ')}; ` : ''}missing: ${missing.join(', ')}`,
         );
       } else {
         console.log(

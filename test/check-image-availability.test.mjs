@@ -250,7 +250,7 @@ test('CLI checks every tag and exits nonzero for missing tags and errors', () =>
     );
     assert.match(
       result.stdout,
-      /INCOMPLETE node:1\.2\.3-bookworm-slim: available: none; missing: amd64/,
+      /INCOMPLETE node:1\.2\.3-bookworm-slim: missing: amd64/,
     );
     assert.match(result.stderr, /ERROR\s+node:1\.2\.3-trixie:.*HTTP 429/);
     assert.match(result.stdout, /3 pinned tags: 1 incomplete, 1 errors/);
