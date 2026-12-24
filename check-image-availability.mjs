@@ -185,9 +185,16 @@ async function main() {
       const { tag, missing } = await checkTag(entry);
       if (missing.length) {
         incomplete++;
-        console.log(`MISSING node:${tag}: ${missing.join(', ')}`);
+        const available = entry.architectures.filter(
+          (arch) => !missing.includes(arch),
+        );
+        console.log(
+          `INCOMPLETE node:${tag}: available: ${available.length ? available.join(', ') : 'none'}; missing: ${missing.join(', ')}`,
+        );
       } else {
-        console.log(`OK      node:${tag}: ${entry.architectures.join(', ')}`);
+        console.log(
+          `OK      node:${tag}: all images available (${entry.architectures.join(', ')})`,
+        );
       }
     } catch (error) {
       errors++;

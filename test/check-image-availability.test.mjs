@@ -152,7 +152,10 @@ test('local CLI checks checkout tags against Docker Hub', () => {
       { cwd: directory, encoding: 'utf8' },
     );
     assert.equal(result.status, 1, result.error?.message);
-    assert.match(result.stdout, /MISSING node:24\.123\.0-trixie: arm64v8/);
+    assert.match(
+      result.stdout,
+      /INCOMPLETE node:24\.123\.0-trixie: available: amd64; missing: arm64v8/,
+    );
     assert.match(result.stdout, /1 pinned tags: 1 incomplete, 0 errors/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -241,8 +244,14 @@ test('CLI checks every tag and exits nonzero for missing tags and errors', () =>
       { encoding: 'utf8' },
     );
     assert.equal(result.status, 1, result.error?.message);
-    assert.match(result.stdout, /OK\s+node:1\.2\.3-bookworm:/);
-    assert.match(result.stdout, /MISSING node:1\.2\.3-bookworm-slim: amd64/);
+    assert.match(
+      result.stdout,
+      /OK\s+node:1\.2\.3-bookworm: all images available \(amd64\)/,
+    );
+    assert.match(
+      result.stdout,
+      /INCOMPLETE node:1\.2\.3-bookworm-slim: available: none; missing: amd64/,
+    );
     assert.match(result.stderr, /ERROR\s+node:1\.2\.3-trixie:.*HTTP 429/);
     assert.match(result.stdout, /3 pinned tags: 1 incomplete, 1 errors/);
   } finally {
